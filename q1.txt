@@ -1,0 +1,68 @@
+﻿INCLUDE Irvine32.inc
+
+
+.data
+    
+    units DWORD 5 DUP(?)
+    totalBill  DWORD 0
+    auditToken DWORD ?
+    monthlyInstallment DWORD ?
+    residualAmount     DWORD ?
+    promptmsg BYTE "Enter units for zone: ", 0
+
+
+
+
+.code
+main PROC
+
+
+    mov ecx, 5
+    mov esi, OFFSET units
+
+
+inputLoop:
+        mov edx, OFFSET promptmsg
+        call WriteString
+        call ReadDec    ;automatically moves into eax
+        mov [esi], eax
+        add esi, TYPE units
+        loop inputLoop
+    
+    mov ecx, LENGTHOF units
+    mov esi, OFFSET units
+
+
+calcLoop:
+    mov eax, [esi]
+    mov ebx, 18
+    mul ebx
+    add eax, 250
+    add totalBill, eax
+    add esi, TYPE units
+    loop calcLoop
+
+
+
+
+    mov eax, totalBill
+    shl eax, 2
+    ror eax, 3
+    mov auditToken, eax
+
+
+
+
+    mov eax, totalBill
+    XOR edx, edx
+    mov ebx, 12
+    div ebx
+
+
+    mov monthlyInstallment, eax
+    mov residualAmount, edx
+
+
+    exit
+main ENDP
+END main

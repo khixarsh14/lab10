@@ -1,0 +1,239 @@
+﻿WITHOUT PROC
+
+
+
+
+INCLUDE Irvine32.inc
+
+
+.data
+   
+    ; --- 2D Inventory Array (4 Warehouses x 5 Products) ---
+    Inventory BYTE 10, 20, 30, 40, 50
+    RowSize = ($ - Inventory)                         ; 1. Calculate bytes per row (5) using $
+              BYTE 15, 25, 35, 45, 55
+              BYTE 12, 22, 32, 42, 52
+              BYTE 18, 28, 38, 48, 58
+    NumRows = ($ - Inventory) / RowSize    ; Evaluates to 4 warehouses
+
+
+    ProductTotals BYTE RowSize DUP(?)      ; Stores: 55, 95, 135, 175, 195
+
+
+    ; --- Product Code Arrays (Modules 2, 3, 4) ---
+    ProductCodes BYTE 0A1h, 0B2h, 0C3h, 0D4h, 0E5h
+    CopiedArray  BYTE LENGTHOF ProductCodes DUP(?)
+    ThirdCopy    BYTE LENGTHOF ProductCodes DUP(?)
+    NewCodes     BYTE 0A1h, 0B2h, 0C3h, 0D4h, 0E5h
+
+
+    ; --- Labels ---
+    msgTotals BYTE "Product Totals: ", 0
+    msgCodes  BYTE "Product Codes:  ", 0
+    msgCopy1  BYTE "Copied Array:   ", 0
+    msgCopy2  BYTE "Third Copy:     ", 0
+
+
+
+
+    searchCode BYTE 0C3h
+    msgFound   BYTE "Product C3 exists at position: ", 0
+    msgNotFnd  BYTE "Product C3 not found", 0
+    msgIdent   BYTE "Arrays are identical.", 0
+    msgDiff    BYTE "Arrays are NOT identical.", 0
+
+
+    threshold  BYTE 100
+    msgUpdated BYTE "Updated Inventory: ", 0
+
+
+.code
+main PROC
+    
+    ; MODULE 1: Calculate Total Inventory of Each Product
+
+
+    mov esi, 0      ; ESI = column index (0 to 4)
+
+
+colloop:
+    cmp esi, 5
+    jge endcolloop
+
+
+    mov ebx, OFFSET Inventory
+    xor eax, eax                ; resetting EAX = running column sum = 0
+    mov ecx, NumRows            ; Inner loop runs 4 times (once per warehouse)
+
+
+    rowLoop:
+        movzx edx, BYTE PTR [ebx + esi]
+        add eax, edx
+        add ebx, RowSize
+        loop rowLoop
+
+
+        mov ProductTotals[esi], al
+        inc esi                                ; Move to next product column
+        jmp colLoop
+
+
+    endColLoop:
+    ; --- Display ProductTotals ---
+    mov edx, OFFSET msgTotals
+    call WriteString
+    mov esi, 0
+    mov ecx, RowSize
+printTotals:
+    movzx eax,  ProductTotals[esi]                        ; 7. Zero-extend unsigned BYTE total into EAX
+    call   WriteDec                            ; 8. Print unsigned integer (55 95 135 175 195)
+    mov al, ' '
+    call WriteChar
+    inc esi
+    loop printTotals
+    call Crlf
+
+
+
+
+    ; MODULE 2: Display and Copy Product Codes
+
+
+    ; 2.1 Read product codes one by one (LODSB) and display in hex
+    mov edx, OFFSET msgCodes
+    call WriteString
+
+
+    cld
+    mov esi, OFFSET ProductCodes
+    mov ecx, LENGTHOF ProductCodes
+    mov ebx, TYPE ProductCodes             ; EBX = 1 byte width for WriteHexB
+    xor eax, eax
+
+
+    dispCodes:
+        LODSB
+        call WriteHexB
+        mov al, ' '
+        call WriteChar
+        loop dispCodes
+        call Crlf
+
+
+
+
+    ; 2.2 Copy ProductCodes into CopiedArray
+    cld
+    mov esi, OFFSET ProductCodes
+    mov edi, OFFSET CopiedArray                    ; 12. Destination = CopiedArray
+    mov ecx, LENGTHOF ProductCodes
+
+
+    rep movsb
+
+
+    ; 2.3 Copy ProductCodes into ThirdCopy
+    mov esi, OFFSET ProductCodes                           ; 14. Reload source address (ESI overshot!)
+    mov edi, OFFSET ThirdCopy
+    mov ecx, LENGTHOF ProductCodes                           ; 15. Reload element count (5)
+    rep movsb
+   
+   ; MODULE 3: Search for a Specific Product (0C3h)
+   cld
+   mov edi, OFFSET ProductCodes
+   mov al, searchCode
+   mov ecx, LENGTHOF ProductCodes
+
+
+   repne scasb
+   jnz NOTfound
+   
+   mov eax, edi
+   sub eax, OFFSET ProductCodes
+
+
+   mov edx, OFFSET msgFound
+    call WriteString
+    call WriteDec                          ; Prints: 3
+    jmp doneSearch
+    
+    notFound:
+    mov edx, OFFSET msgNotFnd
+    call WriteString
+
+
+doneSearch:
+    call Crlf
+
+
+    ; MODULE 4: Compare NewCodes with ProductCodes
+    cld 
+    mov esi, OFFSET NewCodes
+    mov edi, OFFSET ProductCodes                    ; 8. Second array (ProductCodes)
+    mov ecx, LENGTHOF ProductCodes         ; Element count = 5
+
+
+    repe cmpsb
+    je arraysIdentical
+
+
+    mov edx, OFFSET msgDiff
+    jmp printCompare
+
+
+arraysIdentical:
+    mov edx, OFFSET msgIdent
+
+
+printCompare:
+    call WriteString                               ; 11. Display comparison result string
+    call Crlf
+
+
+
+
+    ; MODULE 5: Apply 10% Discount if Total > 100 & Display
+    mov esi, 0                             ; Index = 0 to 4
+    mov ecx, RowSize                       ; 5 products
+
+
+discountLoop:
+    movzx eax, ProductTotals[esi]          ; Zero-extend unsigned BYTE total into EAX
+    cmp al, 100
+    jbe skipDiscount
+
+
+    mov ebx, 90
+    mul ebx
+    xor edx, edx
+    mov ebx, 100
+    div ebx
+    mov ProductTotals[esi], al
+
+
+    skipDiscount:
+    inc esi
+    loop discountLoop
+
+
+    ; --- Display Updated Inventory ---
+    mov edx, OFFSET msgUpdated
+    call WriteString
+    mov esi, 0
+    mov ecx, RowSize
+printUpdated:
+    movzx eax, ProductTotals[esi]
+    call WriteDec                               ; 8. Print updated decimal value
+    mov al, ' '
+    call WriteChar
+    inc esi
+    loop printUpdated
+    call CRLF                               ; 9. Print final newline
+
+
+
+
+    exit
+main ENDP
+END main
+

@@ -1,0 +1,460 @@
+﻿================================================================================
+Scenario: Nueplex Cinema Hall Seat & Booking Management System (EL-2003)
+================================================================================
+Nueplex Cinema operates 4 screening halls screening 3 movies daily. Seat counts
+are stored in a 2D DWORD array 'seats' (3 rows = movies, 4 columns = halls),
+while movie codes are stored in a 2D BYTE character array 'movieIDs'. Write an
+x86 MASM program using the Irvine32 library (implementing Modules 1–3 directly
+in main using CLD/string primitives and Module 4 as a recursive PROC):
+
+
+Initial Data:
+  seats (3 x 4 DWORD):   Row 0 (M201):  40   30   35   50
+                         Row 1 (M202):  45   35   25   45
+                         Row 2 (M203):  50   40   20   55
+  minSeats (4 DWORD):                   120  120  100  130
+  movieIDs (3 x 5 BYTE): "M201",0  |  "M202",0  |  "M203",0
+
+
+Module 1: Hall Seat Aggregation & Minimum Threshold Adjustment
+  - Calculate the column-wise sum of seats for each of the 4 halls and store
+    them in 'totalSeats' (DWORD array of size 4).
+  - Compare each hall's 'totalSeats[col]' with 'minSeats[col]'. If a hall's
+    total seats are LESS than 'minSeats[col]', increment ALL seats in that
+    column of 'seats' by 10, and update 'totalSeats[col]' accordingly.
+
+
+Module 2: 2D Character Array Search (Character & Movie ID)
+  - Prompt the user for a single character and search across the entire 2D
+    'movieIDs' array using CLD and REPNE SCASB. Display whether the character
+    exists in the registry.
+  - Prompt the user for a 4-character Movie ID string (e.g., "M202"). Search
+    row-by-row through 'movieIDs' using CLD and REPE CMPSB to find its matching
+    row index (0, 1, or 2). If not found, display an error message and exit.
+
+
+Module 3: Movie Seat Lookup, Tiered Bill Discount & Summary Table
+  - Using the matched row index from Module 2, retrieve that movie's updated
+    seat counts across all 4 halls.
+  - For all 4 halls, compute net booked surplus seats:
+        bookedSeats[col] = totalSeats[col] - minSeats[col]
+  - Prompt the user to enter a ticket 'billAmount' (unsigned integer) and apply:
+      * bill < 1500                -> 0% discount  (final = bill)
+      * 1500 <= bill <= 3999       -> 5% discount  (final = (bill * 95) / 100)
+      * bill >= 4000               -> 10% discount (final = (bill * 90) / 100)
+  - Display a formatted Summary Table showing:
+      1. Hall-wise Total Seats, Minimum Seats, and Booked Seats
+      2. Searched Movie ID and its 4 Hall Seat Counts
+      3. Original Bill Amount and Discounted Bill Amount
+
+
+Module 4: Recursive Procedure — Selected Movie Total Seats
+  - Write a recursive procedure 'RecursiveMovieSeats' using explicit EBP stack
+    frames that takes two stack parameters: the starting address of the
+    matched movie's row (by reference) and the hall count n = 4 (by value).
+  - Recursively calculate and return in EAX the sum of seats for that movie:
+        Sum(pRow, n) = 0                            , if n == 0
+        Sum(pRow, n) = pRow[n - 1] + Sum(pRow, n-1) , if n > 0
+  - Call this procedure from main and display the returned recursive total.
+================================================================================
+
+
+
+
+
+INCLUDE Irvine32.inc
+
+
+.data
+    ; --- 2D Seats Array (3 Movies x 4 Halls) ---
+    seats       DWORD 40, 30, 35, 50
+    RowSize = ($ - seats)                   ; 16 bytes per row
+                DWORD 45, 35, 25, 45
+                DWORD 50, 40, 20, 55
+    NumRows = ($ - seats) / RowSize         ; 3 movies
+    NumCols = RowSize / TYPE seats          ; 4 halls
+
+
+    minSeats    DWORD 120, 120, 100, 130
+    totalSeats  DWORD NumCols DUP(?)
+    bookedSeats DWORD NumCols DUP(?)
+
+
+    ; --- 2D Character Array of Movie IDs (3 rows x 5 bytes) ---
+    movieIDs    BYTE "M201", 0
+    ID_RowSize = ($ - movieIDs)             ; 5 bytes per ID string
+                BYTE "M202", 0
+                BYTE "M203", 0
+
+
+    userID      BYTE 6 DUP(0)
+    matchedRow  DWORD -1
+
+
+    promptChar  BYTE "Enter a character to search in Movie IDs: ", 0
+    msgCharYes  BYTE "Character exists in registry.", 0
+    msgCharNo   BYTE "Character NOT found in registry.", 0
+
+
+    promptID    BYTE "Enter Movie ID to search (e.g., M202): ", 0
+    msgIDYes    BYTE "Movie ID found at row index: ", 0
+    msgIDNo     BYTE "Movie ID not found. Exiting...", 0
+
+
+    billAmount     DWORD ?
+    discountedBill DWORD ?
+
+
+    promptBill     BYTE "Enter ticket bill amount: ", 0
+    tblHeader      BYTE "--- CINEMA HALL SUMMARY TABLE ---", 0
+    lblTotal       BYTE "Hall Total Seats:  ", 0
+    lblMin         BYTE "Hall Min Seats:    ", 0
+    lblBooked      BYTE "Hall Booked Seats: ", 0
+    lblMovie       BYTE "Selected Movie:    ", 0
+    lblMovieSeats  BYTE "Movie Hall Seats:  ", 0
+    lblOrigBill    BYTE "Original Bill:     ", 0
+    lblDiscBill    BYTE "Discounted Bill:   ", 0
+    lblRecTotal    BYTE "Recursive Movie Total Seats: ", 0
+
+
+.code
+main PROC
+    ; =========================================================
+    ; MODULE 1: Column Sums & Minimum Seat Threshold Check
+    ; =========================================================
+    mov esi, 0                              ; ESI = column index (0 to 3)
+
+
+colLoop:
+    cmp esi, NumCols
+    jae endColLoop
+
+
+    mov ebx, OFFSET seats                   ; Start at Row 0
+    xor eax, eax                            ; EAX = column sum = 0
+    mov ecx, NumRows                        ; 3 rows
+
+
+rowLoop:
+    add eax, [ebx + esi * 4]
+    add ebx, RowSize
+    loop rowLoop
+
+
+    mov totalSeats[esi * 4], eax
+
+
+    ; Check if totalSeats[col] < minSeats[col]
+    cmp eax, minSeats[esi * 4]
+    jae nextCol
+
+
+    ; Increment ALL seats in this column by 10
+    mov ebx, OFFSET seats                   ; Reset row pointer to Row 0
+    mov ecx, NumRows
+
+
+incColLoop:
+    add DWORD PTR [ebx + esi * 4], 10
+    add ebx, RowSize
+    loop incColLoop
+
+
+    add totalSeats[esi * 4], 30             ; Update column sum (+3 * 10)
+
+
+nextCol:
+    inc esi
+    jmp colLoop
+
+
+endColLoop:
+    ; =========================================================
+    ; MODULE 2A: Search Single Character Across 2D movieIDs
+    ; =========================================================
+    mov edx, OFFSET promptChar
+    call WriteString
+    call ReadChar
+    call WriteChar
+    call Crlf
+
+
+    cld
+    mov edi, OFFSET movieIDs
+    mov ecx, SIZEOF movieIDs
+    repne scasb
+    jnz charNotFound
+
+
+    mov edx, OFFSET msgCharYes
+    jmp printCharRes
+
+
+charNotFound:
+    mov edx, OFFSET msgCharNo
+
+
+printCharRes:
+    call WriteString
+    call Crlf
+
+
+    ; =========================================================
+    ; MODULE 2B: Search Movie ID Row-by-Row (REPE CMPSB)
+    ; =========================================================
+    mov edx, OFFSET promptID
+    call WriteString
+    mov edx, OFFSET userID
+    mov ecx, SIZEOF userID
+    call ReadString                         ; Reads string (e.g., "M202") into userID
+
+
+    xor ebx, ebx                            ; EBX = current row index (0, 1, 2)
+    mov edx, OFFSET movieIDs                ; EDX = base pointer to current row
+
+
+searchIDLoop:
+    cmp ebx, NumRows
+    jae idNotFound
+
+
+    cld
+    mov esi, OFFSET userID
+    mov edi, edx
+    mov ecx, ID_RowSize                     ; Compare 4 chars + null terminator (5 bytes)
+    repe cmpsb
+    jz idFound
+
+
+    add edx, ID_RowSize
+    inc ebx
+    jmp searchIDLoop
+
+
+idNotFound:
+    mov edx, OFFSET msgIDNo
+    call WriteString
+    call Crlf
+    exit
+
+
+idFound:
+    mov matchedRow, ebx
+    mov edx, OFFSET msgIDYes
+    call WriteString
+    mov eax, ebx
+    call WriteDec
+    call Crlf
+
+
+    ; =========================================================
+    ; MODULE 3: Booked Seats, Tiered Discount & Summary Table
+    ; =========================================================
+    xor esi, esi
+    mov ecx, NumCols
+
+
+calcBookedLoop:
+    mov eax, totalSeats[esi * 4]
+    sub eax, minSeats[esi * 4]
+    mov bookedSeats[esi * 4], eax
+    inc esi
+    loop calcBookedLoop
+
+
+    mov edx, OFFSET promptBill
+    call WriteString
+    call ReadDec                            ; Reads unsigned bill into EAX
+    mov billAmount, eax
+
+
+    cmp eax, 1500
+    jb noDiscount
+
+
+    cmp eax, 4000
+    jae tenPercent
+
+
+    ; Tier 2: 5% Discount (1500 <= bill <= 3999)
+    mov ebx, 95
+    mul ebx
+    xor edx, edx
+    mov ebx, 100
+    div ebx
+    jmp saveBill
+
+
+tenPercent:
+    ; Tier 3: 10% Discount (bill >= 4000)
+    mov ebx, 90
+    mul ebx
+    xor edx, edx
+    mov ebx, 100
+    div ebx
+    jmp saveBill
+
+
+noDiscount:
+    mov eax, billAmount
+
+
+saveBill:
+    mov discountedBill, eax
+
+
+    ; --- Display Summary Table ---
+    call Crlf
+    mov edx, OFFSET tblHeader
+    call WriteString
+    call Crlf
+
+
+    ; Print Hall Total Seats
+    mov edx, OFFSET lblTotal
+    call WriteString
+    xor esi, esi
+    mov ecx, NumCols
+printTotalRow:
+    mov eax, totalSeats[esi * 4]
+    call WriteDec
+    mov al, ' '
+    call WriteChar
+    inc esi
+    loop printTotalRow
+    call Crlf
+
+
+    ; Print Hall Min Seats
+    mov edx, OFFSET lblMin
+    call WriteString
+    xor esi, esi
+    mov ecx, NumCols
+printMinRow:
+    mov eax, minSeats[esi * 4]
+    call WriteDec
+    mov al, ' '
+    call WriteChar
+    inc esi
+    loop printMinRow
+    call Crlf
+
+
+    ; Print Hall Booked Seats
+    mov edx, OFFSET lblBooked
+    call WriteString
+    xor esi, esi
+    mov ecx, NumCols
+printBookedRow:
+    mov eax, bookedSeats[esi * 4]
+    call WriteDec
+    mov al, ' '
+    call WriteChar
+    inc esi
+    loop printBookedRow
+    call Crlf
+
+
+    ; Print Selected Movie ID & Its 4 Hall Seat Counts
+    mov edx, OFFSET lblMovie
+    call WriteString
+    mov edx, OFFSET userID
+    call WriteString
+    call Crlf
+
+
+    mov edx, OFFSET lblMovieSeats
+    call WriteString
+    mov eax, matchedRow
+    imul eax, RowSize                       ; Byte offset of matched movie row
+    mov ebx, OFFSET seats
+    add ebx, eax                            ; EBX points to matched movie's row
+
+
+    xor esi, esi
+    mov ecx, NumCols
+printMovieSeats:
+    mov eax, [ebx + esi * 4]
+    call WriteDec
+    mov al, ' '
+    call WriteChar
+    inc esi
+    loop printMovieSeats
+    call Crlf
+
+
+    ; Print Original & Discounted Bills
+    mov edx, OFFSET lblOrigBill
+    call WriteString
+    mov eax, billAmount
+    call WriteDec
+    call Crlf
+
+
+    mov edx, OFFSET lblDiscBill
+    call WriteString
+    mov eax, discountedBill
+    call WriteDec
+    call Crlf
+
+
+    ; =========================================================
+    ; MODULE 4: Call Recursive Procedure for Selected Movie
+    ; =========================================================
+    push NumCols                            ; 2nd arg ([ebp + 12]): n = 4
+    push ebx                                ; 1st arg ([ebp + 8]): pRow
+    call RecursiveMovieSeats
+
+
+    mov edx, OFFSET lblRecTotal
+    call WriteString
+    call WriteDec
+    call Crlf
+
+
+    exit
+main ENDP
+
+
+; =============================================================
+; MODULE 4 PROCEDURE: RecursiveMovieSeats(pRow, n)
+; =============================================================
+RecursiveMovieSeats PROC
+    push ebp
+    mov ebp, esp
+    push ebx
+    push ecx
+
+
+    mov ecx, [ebp + 12]                     ; n
+    cmp ecx, 0
+    je baseCase
+
+
+    dec ecx                                 ; n - 1
+    push ecx
+    push DWORD PTR [ebp + 8]                ; pRow
+    call RecursiveMovieSeats                ; EAX = Sum(pRow, n - 1)
+
+
+    mov ebx, [ebp + 8]                      ; pRow
+    mov ecx, [ebp + 12]                     ; current frame's n
+    dec ecx                                 ; n - 1 (0-based index)
+    add eax, [ebx + ecx * 4]                ; EAX += pRow[n - 1]
+    jmp endRec
+
+
+baseCase:
+    xor eax, eax
+
+
+endRec:
+    pop ecx
+    pop ebx
+    pop ebp
+    ret 8
+RecursiveMovieSeats ENDP
+
+
+END main
+

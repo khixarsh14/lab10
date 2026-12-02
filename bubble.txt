@@ -1,0 +1,153 @@
+﻿INCLUDE Irvine32.inc
+
+
+.data
+    arr       SDWORD 24, 10, 35, 8, 19, 12    ; 1. Signed 32-bit integer array
+    n         SDWORD 6
+    swapCount SDWORD 0
+    space     BYTE " ", 0
+   
+.code
+main PROC
+    ; --- Bubble Sort: for (int i = 0; i < n - 1; i++) ---
+
+
+    mov esi, 0  ;FOR i
+OuterLoop:
+    mov eax, n
+    dec eax
+    cmp esi, eax
+    JGE endOuter
+
+
+    mov edi, 0  ;for J
+
+
+    ;for (int j = 0; j < n - i- 1; j++)
+
+
+    InnerLoop:
+        mov eax, n
+        sub eax, esi
+        dec eax
+        cmp edi, eax
+        JGE endInner
+
+
+        ; if (arr[j] > arr[j + 1])
+
+
+        mov eax, arr[edi * 4]
+        mov ebx, arr[edi * 4+ 4]
+        cmp eax, ebx
+        JLE noswap
+
+
+        ; swapping
+        
+        mov arr[edi * 4], ebx
+        mov arr[edi * 4+ 4], eax
+        inc swapCount
+
+
+    noswap:
+        inc edi
+        jmp InnerLoop
+    
+    endInner:
+        inc esi
+        jmp OuterLoop
+
+
+
+
+    endOuter:
+    ; --- Step 2: Post-Sort Condition ---
+    ; if (swapCount > 4 && (arr[0] + arr[n - 1]) % 2 == 0)
+
+
+    cmp swapCount, 4
+    JLE elseBlock
+    
+    mov esi, n
+    dec esi
+    mov eax, arr[0]
+    add eax, esi
+
+
+    test eax, 1
+    jnz elseBlock    ; 4. Jump to elseBlock if sum is ODD (ZF = 0)
+
+
+
+
+    ; --- IF Branch: for (int i = 0; i < n / 2; i++) { arr[i] += 10; } ---
+
+
+    mov ebx, n
+    shr ebx, 1     ; ; EBX = n / 2
+    mov esi, 0
+
+
+    ifLoop:
+        cmp esi, ebx
+        JGE endIfElse
+        add arr[esi * 4], 10
+        inc esi
+        jmp ifLoop
+
+
+
+
+        jmp endIfElse
+
+
+    elseBlock:
+    ; --- ELSE Branch: for (int i = n / 2; i < n; i++) { arr[i] -= 5; } ---
+        mov esi, n
+        shr esi, 1
+
+
+    elseLoop:
+        cmp esi, n
+        JGE endIfElse
+        sub arr[esi * 4], 5
+        inc esi
+        jmp elseLoop
+
+
+    endIfElse:
+    ; --- Step 3 (Display Loop) goes here ---
+
+
+    ; for (int i = 0; i < n; i++) { cout << arr[i] << " "; }
+
+
+    mov esi, 0
+
+
+    displayLoop:
+        cmp esi, n
+        JGE endprint
+
+
+        mov eax, arr[esi *4]
+        call WriteInt
+
+
+        mov edx, OFFSET space
+        call WriteString
+
+
+        inc esi
+        jmp displayLoop
+
+
+    endprint:
+    call Crlf
+    
+
+
+    exit
+main ENDP
+END main

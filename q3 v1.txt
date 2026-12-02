@@ -1,0 +1,91 @@
+﻿TO GET THE EXACT INDEX FOR SEARCHING A TARGET 
+INCLUDE Irvine32.inc
+
+
+.data
+    arr      DWORD 100, 200, 300, 400
+    foundMsg BYTE "300 found at 0-based index: ", 0
+    missMsg  BYTE "Not found", 0
+
+
+.code
+main PROC
+    cld                         ; Forward direction (DF = 0)
+    mov edi, OFFSET arr         ; Start at 00404000h
+    mov eax, 300                ; Target value to search
+    mov ecx, LENGTHOF arr       ; Element count = 4
+
+
+    repne scasd                 ; Stops at EDI = 0040400Ch, ECX = 1, ZF = 1
+    jnz NotFound                ; Jump if ZF = 0 (no match)
+
+
+    sub edi, TYPE arr           ; Back up 4 bytes -> EDI now points to 300 (00404008h)
+    sub edi, OFFSET arr         ; Byte distance from start = 8
+    mov eax, edi
+    shr eax, 2                  ; Divide byte distance by 4 -> EAX = 2 (0-based index)
+
+
+    mov edx, OFFSET foundMsg
+    call WriteString
+    call WriteDec               ; Prints: 2
+    jmp Done
+
+
+NotFound:
+    mov edx, OFFSET missMsg
+    call WriteString
+
+
+Done:
+    call Crlf
+    exit
+main ENDP
+END main
+
+
+
+
+
+
+
+
+
+FOR MULTIPLE COPIES (THIRD COPY TYPA SHIT)
+
+
+
+
+INCLUDE Irvine32.inc
+
+
+.data
+    ProductCodes BYTE 0A1h, 0B2h, 0C3h, 0D4h, 0E5h
+    secretKey    BYTE 99h, 88h, 77h, 66h, 55h        ; Adjacent variable in memory!
+    CopiedArray  BYTE LENGTHOF ProductCodes DUP(?)
+    ThirdCopy    BYTE LENGTHOF ProductCodes DUP(?)
+
+
+.code
+main PROC
+    cld
+
+
+    ; --- Copy 1: ProductCodes -> CopiedArray ---
+    mov esi, OFFSET ProductCodes
+    mov edi, OFFSET CopiedArray
+    mov ecx, LENGTHOF ProductCodes
+    rep movsb                   ; Now ESI points to 'secretKey', and ECX = 0!
+
+
+    ; --- Copy 2: ProductCodes -> ThirdCopy ---
+    mov esi, OFFSET ProductCodes ; MANDATORY: Reset ESI back to source start!
+    mov edi, OFFSET ThirdCopy    ; Load new destination
+    mov ecx, LENGTHOF ProductCodes ; Reload element count (5)
+    rep movsb
+
+
+    exit
+main ENDP
+END main
+

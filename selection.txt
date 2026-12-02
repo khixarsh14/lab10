@@ -1,0 +1,165 @@
+﻿#include <iostream>
+using namespace std;
+
+
+int main() {
+    int arr[6] = {30, 14, 25, 9, 40, 18};
+    int n = 6;
+
+
+    // 1. Selection Sort with Mid-Sort Condition
+    for (int i = 0; i < n - 1; i++) {
+        int minIdx = i;
+        for (int j = i + 1; j < n; j++) {
+            if (arr[j] < arr[minIdx]) {
+                minIdx = j;
+            }
+        }
+
+
+        if (minIdx != i) {
+            int temp = arr[i];
+            arr[i] = arr[minIdx];
+            arr[minIdx] = temp;
+
+
+            // Additional condition on newly placed element
+            if (arr[i] % 5 == 0) {
+                arr[i] = arr[i] * 2;
+            } else {
+                arr[i] = arr[i] + 1;
+            }
+        }
+    }
+
+
+    // 2. Display
+    for (int i = 0; i < n; i++) {
+        cout << arr[i] << " ";
+    }
+    return 0;
+}
+
+
+
+SELECTION ASM:
+
+
+
+
+INCLUDE Irvine32.inc
+
+
+.data
+    arr       SDWORD 24, 10, 35, 8, 19, 12    ; 1. Signed 32-bit integer array
+    n         SDWORD 6    
+    space     BYTE " ", 0
+   
+.code
+main PROC
+    ; for (int i = 0; i < n - 1; i++)
+
+
+    mov esi, 0  ;FOR i
+OuterLoop:
+    mov eax, n
+    dec eax
+    cmp esi, eax
+    JGE endOuter
+
+
+    mov ebx, 1  ; minindx
+
+
+    ; for (int j = i + 1; j < n; j++)
+    mov edi, esi
+    add edi
+
+
+
+
+    InnerLoop:
+        mov eax, n
+        cmp edi, eax
+        JGE endInner
+        
+        mov eax, arr[edi * 4]
+        cmp eax, arr[ebx * 4]
+        JGE skipmin
+        mov ebx, edi
+
+
+        skipmin:
+            inc edi
+            jmp InnerLoop
+
+
+        endInner:
+            cmp ebx, esi
+            JE skipswap
+
+
+            ; swapping
+            mov eax, arr[esi * 4]
+            mov ecx, arr[ebx* 4]
+            mov arr[esi * 4], ecx
+            mov arr[ebx* 4], eax
+
+
+            ; Nested condition: if (arr[i] % 5 == 0)
+
+
+            mov eax, arr[esi * 4]
+            cdq
+            mov ecx, 5
+            idiv edx
+            cmp edx, 0
+            jne notdiv5
+
+
+            ; IF branch: arr[i] = arr[i] * 2
+            shl arr[esi * 4], 2
+            jmp skipSwap
+
+
+        notdiv5:
+            ; ELSE branch: arr[i] = arr[i] + 1
+            add arr[esi * 4]
+        
+        skipSwap:
+            inc esi
+            jmp OuterLoop
+
+
+
+
+        ; for (int i = 0; i < n; i++) { cout << arr[i] << " "; }
+
+
+    mov esi, 0
+
+
+    displayLoop:
+        cmp esi, n
+        JGE endprint
+
+
+        mov eax, arr[esi *4]
+        call WriteInt
+
+
+        mov edx, OFFSET space
+        call WriteString
+
+
+        inc esi
+        jmp displayLoop
+
+
+    endprint:
+    call Crlf
+   
+    exit
+main ENDP
+END main
+
